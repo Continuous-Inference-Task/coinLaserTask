@@ -185,13 +185,25 @@ def create_stimuli(
             from psychopy_visionscience.radial import RadialStim
         except ImportError:
             from psychopy.visual import RadialStim
+        from pyglet import gl
+
+        class ProgressCircle(RadialStim):
+            """RadialStim leaves its mask array enabled on texture unit 1. Every
+            later draw could then read that memory after numpy has freed it."""
+
+            def draw(self, win=None):
+                super().draw(win)
+                gl.glClientActiveTexture(gl.GL_TEXTURE1)
+                gl.glDisableClientState(gl.GL_TEXTURE_COORD_ARRAY)
+                gl.glClientActiveTexture(gl.GL_TEXTURE0)
+
         _uniform_tex = np.ones((64, 64), dtype=np.float32)
         pbar_col = cfg.style.progress_bar_color
         if isinstance(pbar_col, (list, tuple)):
             pbar_col_space = "rgb255" if any(v > 1.0 for v in pbar_col) else "rgb"
         else:
             pbar_col_space = "named"
-        S["progress_circle"] = RadialStim(
+        S["progress_circle"] = ProgressCircle(
             win,
             name="progress_circle",
             tex=_uniform_tex,

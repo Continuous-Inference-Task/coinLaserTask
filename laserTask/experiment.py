@@ -4,7 +4,12 @@ from itertools import groupby
 from pathlib import Path
 from typing import List, Optional
 
+import pyglet
 from psychopy import prefs
+
+# Must precede the first PsychoPy import that loads pyglet.gl. PsychoPy 2025.1
+# switches this off too late, so any GL error flag would end the session.
+pyglet.options["debug_gl"] = False
 
 # ------------------------------------------------------------------ #
 #  HARDWARE PREFERENCES                                               #
@@ -1016,6 +1021,8 @@ def run_experiment(
             S["reward_center"].setAutoDraw(False)
 
         reward_tracker.end_block()
+        # pyglet frees the GL buffers of replaced texts only on a context switch.
+        win.winHandle.switch_to()
         np.savetxt(save_path, save_rows, delimiter=",", fmt="%s")
         audio.stop()
 
