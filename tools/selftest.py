@@ -22,6 +22,9 @@ version elsewhere, install it into a folder of its own and put that first:
     uv pip install --target /tmp/pyglet-1.4.11 pyglet==1.4.11
     PYTHONPATH=/tmp/pyglet-1.4.11 python tools/selftest.py
 
+On Windows it needs a logged-in user (the screen may be locked) and a PC that
+does not go to sleep: in standby, frames nearly stop.
+
 On Linux the window opens on a private Xvfb (from PATH or $XVFB) unless
 --display native is given.
 """
@@ -392,6 +395,7 @@ class Session:
         from PyQt6.QtWidgets import QApplication, QComboBox, QMessageBox
         from psychopy import visual
         from psychopy.hardware import keyboard
+        from psychopy.tools import systemtools
         from laserTask import audio, dialog, instructions, triggers
         from laserTask.config import get_config
         self.probe.install()
@@ -402,6 +406,9 @@ class Session:
         keyboard.hid = MagicMock(get_keyboard_indices=lambda: ([0], ["scripted"], [None]))
         keys = FakeKeyQueue(keyboard.keyNames)
         keyboard._keyBuffers.getBuffer = lambda *a: keys
+        # Except on Linux, PsychoPy drops keys while its window has no focus; on a
+        # locked or disconnected PC no window ever has it.
+        systemtools.isRegisteredApp = lambda: True
         self.player = Player(cfg, keys, args.seed)
 
         # session dialog: the real window, filled in and accepted
@@ -500,8 +507,8 @@ class Session:
         print(f"{len(self.blocks)} blocks, {len(rows)} rows saved, {hits:.0%} of frames caught, "
               f"{self.tones} tones, triggers {dict(sorted(self.triggers.items()))}")
         if self.probe.stale_from:
-            print("draws made while a freed or too short array was enabled, by stimulus that "
-                  f"left it enabled: {dict(self.probe.stale_from)}")
+            problems.append("draws made while a freed or too short array was enabled, by stimulus "
+                            f"that left it enabled: {dict(self.probe.stale_from)}")
         return problems
 
     def run(self):
