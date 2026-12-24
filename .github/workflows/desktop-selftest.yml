@@ -1,0 +1,90 @@
+name: Desktop selftest
+
+# Runs unattended sessions of the PsychoPy task (tools/selftest.py) with software
+# OpenGL. Linux uses pyglet 1.5.27 and Windows 1.4.11, as pinned in uv.lock.
+on:
+  pull_request:
+    paths:
+      - "laserTask/**"
+      - "presets/**"
+      - "stimgen/**"
+      - "images/**"
+      - "tools/selftest.py"
+      - "main.py"
+      - "wizard.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/desktop-selftest.yml"
+  workflow_dispatch:
+    inputs:
+      max_block_frames:
+        description: "Cut every block to this many frames (0 = whole sessions)"
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: ${{ matrix.os }} / ${{ matrix.preset }} / ${{ matrix.framing }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        preset: [CogPsy_original, Cogpsy_Rob_Version_2026, PEDUKS_default, SLEPS_default, test_extreme]
+        framing: [loss]
+        include:
+          - {os: windows-latest, preset: SLEPS_default, framing: win}
+          - {os: windows-latest, preset: PEDUKS_default, framing: win}
+    env:
+      MESA_VERSION: "26.3.2"
+      GALLIUM_DRIVER: llvmpipe
+      PYTHONIOENCODING: utf-8
+      # pull requests: 20 s of each block; manual runs: whole blocks unless told otherwise
+      MAX_BLOCK_FRAMES: ${{ github.event_name == 'pull_request' && '1200' || inputs.max_block_frames }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2  # no moving major tag
+        with:
+          enable-cache: true
+
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb x11-xkb-utils libgl1 libgl1-mesa-dri libglx-mesa0 libglu1-mesa libegl1 \
+            libusb-1.0-0 libportaudio2 libfontconfig1 libdbus-1-3 libglib2.0-0t64 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 fonts-liberation
+
+      # main.py replaces wx by a stub, so wxPython need not be installed or built
+      - name: Python environment
+        run: uv sync --frozen --no-install-package wxpython
+
+      # GitHub's Windows machines have no GPU: only OpenGL 1.1 without this. The DLLs
+      # must sit next to the real python.exe, not the launcher in .venv/Scripts.
+      - name: Mesa software OpenGL (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-msvc.7z"
+          7z x mesa.7z -omesa > /dev/null
+          base="$(uv run --no-sync python -c 'import sys; sys.stdout.write(sys.base_prefix)')"
+          cp mesa/x64/opengl32.dll mesa/x64/libgallium_wgl.dll "$(cygpath -u "$base")/"
+
+      - name: Run session
+        run: |
+          limit=()
+          if [ "$MAX_BLOCK_FRAMES" != "0" ]; then limit=(--max-block-frames "$MAX_BLOCK_FRAMES"); fi
+          uv run --no-sync python tools/selftest.py --preset "${{ matrix.preset }}" \
+            --framing "${{ matrix.framing }}" --timeout 6600 "${limit[@]}"
