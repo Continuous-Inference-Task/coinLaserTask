@@ -498,7 +498,7 @@ class Session:
         # sound output and trigger console
         def play(*a, **k):
             self.tones += 1
-        if args.realtime:
+        if args.realtime and not args.no_sound:
             real_play = audio.AudioStimulationManager._play
 
             def counted_play(manager):
@@ -588,6 +588,9 @@ if __name__ == "__main__":
     ap.add_argument("--max-block-frames", type=int, help="cut every block to this length")
     ap.add_argument("--realtime", action="store_true",
                     help="60 frames per second, normal clock, real sound output at volume 0")
+    ap.add_argument("--no-sound", action="store_true",
+                    help="with --realtime: no sound output, for a PC that offers no sound device "
+                         "(also the case in a disconnected remote session)")
     ap.add_argument("--window", default="640x416")
     ap.add_argument("--fullscreen", action="store_true", help="use the preset's fullscreen setting")
     ap.add_argument("--display", default="auto", choices=["auto", "native"])
