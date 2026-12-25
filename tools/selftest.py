@@ -13,6 +13,10 @@ Replaced by stand-ins: the person (dialog answers, key events), the sound
 output, the wait for the monitor's refresh, and the wall clock on instruction
 screens. Everything else is the real task, PsychoPy and pyglet code.
 
+With --realtime only the person is replaced: 60 frames per second, the normal
+clock, and the real sound output at volume 0. A session then takes as long as with
+a participant, and the time between frames is reported.
+
 Exit code 0 only if every session ran to its last screen and saved one row per
 frame. Python errors print a traceback, native crashes a faulthandler dump.
 
@@ -110,6 +114,8 @@ def main(args):
     presets = ([p.stem for p in sorted((REPO / "presets").glob("*.json"))]
                if args.preset == "all" else [args.preset])
     overrides = {"trigger_mode": args.trigger, "keyboard_backend": "ptb"}
+    if args.realtime:
+        overrides["tone_volume"] = 0.0
     for item in args.set:
         key, _, value = item.partition("=")
         try:
@@ -367,6 +373,7 @@ class Session:
     def after_flip(self):
         if self.player.in_trial:
             if self.block is None:
+                self.intervals = []
                 self.block = {"t": time.perf_counter(), "rss": self.rss(), "frames": 0,
                               "count": self.probe.count.copy()}
             self.block["frames"] += 1
@@ -385,6 +392,11 @@ class Session:
               f"  live: {live}\n"
               "          per frame: " + "  ".join(f"{k} {v:.3g}" for k, v in per_frame.items()),
               flush=True)
+        if self.args.realtime:
+            ms = sorted(1000 * t for t in self.intervals)
+            late = sum(t > 25 for t in ms)       # 1.5 frames at 60 Hz
+            print(f"          ms between frames: median {ms[n // 2]:.2f}  99% {ms[int(n * .99)]:.2f}"
+                  f"  longest {ms[-1]:.1f}  late frames {late}", flush=True)
 
     def patch(self):
         from unittest.mock import MagicMock
@@ -435,24 +447,36 @@ class Session:
         dialog.SessionDialog.exec = answer
         QMessageBox.exec = refuse
 
-        # window: no wait for vertical blank
+        # window: no wait for vertical blank, unless --realtime
         window_init, window_flip = visual.Window.__init__, visual.Window.flip
 
         def init(win, *a, **k):
-            k["waitBlanking"] = False
+            k["waitBlanking"] = args.realtime
             if not args.fullscreen:
                 k["fullscr"] = False
                 k["size"] = [int(v) for v in args.window.split("x")]
             window_init(win, *a, **k)
-            win.winHandle.set_vsync(False)
+            win.winHandle.set_vsync(args.realtime)
             from pyglet.gl import gl_info
             import pyglet
             print(f"pyglet {pyglet.version}, {gl_info.get_renderer()}, GL {gl_info.get_version()}, "
                   f"window {win.size[0]}x{win.size[1]}, GL error checking "
                   f"{'on' if pyglet.gl.lib._debug_gl else 'off'}", flush=True)
 
+        last_flip = time.perf_counter()
+
         def flip(win, *a, **k):
+            nonlocal last_flip
             result = window_flip(win, *a, **k)
+            if args.realtime:
+                # without an active display nothing holds the flip back to 60 Hz
+                # (no sleep(): on Windows it can take 15 ms too long)
+                while time.perf_counter() - last_flip < 0.99 / 60:
+                    pass
+                now = time.perf_counter()
+                if self.block is not None:
+                    self.intervals.append(now - last_flip)
+                last_flip = now
             self.after_flip()
             return result
         visual.Window.__init__, visual.Window.flip = init, flip
@@ -468,12 +492,20 @@ class Session:
         class FastClock(real_core.Clock):
             def getTime(self, *a, **k):
                 return super().getTime(*a, **k) * 50
-        instructions.core = MagicMock(Clock=FastClock, quit=real_core.quit)
+        if not args.realtime:
+            instructions.core = MagicMock(Clock=FastClock, quit=real_core.quit)
 
         # sound output and trigger console
         def play(*a, **k):
             self.tones += 1
-        if sys.platform == "win32":
+        if args.realtime:
+            real_play = audio.AudioStimulationManager._play
+
+            def counted_play(manager):
+                self.tones += 1
+                real_play(manager)
+            audio.AudioStimulationManager._play = counted_play
+        elif sys.platform == "win32":
             audio.sound = MagicMock()
             audio.sound.Sound.return_value.play = play
         else:
@@ -554,6 +586,8 @@ if __name__ == "__main__":
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="override a laserTask config value (repeatable)")
     ap.add_argument("--max-block-frames", type=int, help="cut every block to this length")
+    ap.add_argument("--realtime", action="store_true",
+                    help="60 frames per second, normal clock, real sound output at volume 0")
     ap.add_argument("--window", default="640x416")
     ap.add_argument("--fullscreen", action="store_true", help="use the preset's fullscreen setting")
     ap.add_argument("--display", default="auto", choices=["auto", "native"])
