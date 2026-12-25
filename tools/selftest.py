@@ -471,7 +471,7 @@ class Session:
             if args.realtime:
                 # without an active display nothing holds the flip back to 60 Hz
                 # (no sleep(): on Windows it can take 15 ms too long)
-                while time.perf_counter() - last_flip < 0.99 / 60:
+                while time.perf_counter() - last_flip < 0.998 / 60:
                     pass
                 now = time.perf_counter()
                 if self.block is not None:
