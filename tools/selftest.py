@@ -505,11 +505,14 @@ class Session:
                 self.tones += 1
                 real_play(manager)
             audio.AudioStimulationManager._play = counted_play
-        elif sys.platform == "win32":
-            audio.sound = MagicMock()
-            audio.sound.Sound.return_value.play = play
         else:
-            audio.sd = MagicMock(play=play)
+            experiment.require_sound_device = lambda: None
+            if sys.platform == "win32":
+                audio.sound = MagicMock()
+                audio.sound.Sound.return_value.play = play
+            else:
+                audio.ToneOutput = MagicMock()
+                audio.ToneOutput.return_value.play = play
         send = triggers.TriggerManager.send
 
         def counted_send(manager, code):

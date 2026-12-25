@@ -27,7 +27,7 @@ from psychopy.hardware import keyboard
 
 from laserTask.dialog import show_session_dialog
 
-from laserTask.audio import AudioStimulationManager
+from laserTask.audio import AudioStimulationManager, require_sound_device
 from laserTask.config import TRIGGER_CODES, ExperimentConfig
 from laserTask.io import (
     OUTPUT_HEADER,
@@ -264,8 +264,12 @@ def run_experiment(
         if selected_trig in ("dummy", "parallel", "serial", "lsl"):
             cfg.trigger_mode = selected_trig
 
-    # Fail now (not after the last block) if the instruction folder is unusable.
+    # Fail now (not after the last block) if the instruction folder is unusable
+    # or the tones cannot be played.
     validate_instructions(cfg, exp_info.get("framing", "loss"))
+    plays_tones = cfg.enable_audio and exp_info.get("practice_mode") != "Practice Only"
+    if plays_tones:
+        require_sound_device()
 
     exp_info["date"] = data.getDateStr()
     exp_info["expName"] = exp_name
@@ -331,7 +335,7 @@ def run_experiment(
 
     trig = TriggerManager(cfg)
     
-    audio = AudioStimulationManager(cfg, win, trig)
+    audio = AudioStimulationManager(cfg, win, trig, enabled=plays_tones)
 
     session_path = build_session_path(cfg, exp_info)
     save_path = build_save_path(cfg, exp_info)
